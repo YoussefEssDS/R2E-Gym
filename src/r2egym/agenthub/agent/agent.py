@@ -193,12 +193,16 @@ class Agent:
         # query the model with retries
         while retries < self.max_retries:
             try:
-                kwargs = {
-                    "tool_choice": "none",
-                    "function_call": None,
-                }
+                kwargs = {}
                 if tools:
-                    kwargs = {}
+                    # native function-calling path: let the model choose tools
+                    pass
+                else:
+                    # non-fn-calling path: don't send tool_choice/function_call. Some
+                    # OpenAI-compatible gateways reject `tool_choice` unless `tools` is set
+                    # ("When using tool_choice, tools must be set"); omitting it is safe
+                    # since no tools are provided anyway.
+                    pass
                 if "o3" not in self.llm_name and "o4" not in self.llm_name:
                     kwargs["temperature"] = temperature
                 response = litellm.completion(
