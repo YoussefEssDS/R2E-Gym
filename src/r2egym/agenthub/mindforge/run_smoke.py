@@ -45,6 +45,16 @@ def select_rows(df: pd.DataFrame, start_idx: int, k: int):
     return selected[start_idx:start_idx + k], len(selected), skipped
 
 
+def _remove_image(image: str):
+    """Reclaim disk by deleting the instance's docker image (multi-GB each)."""
+    import subprocess
+    try:
+        subprocess.run(["docker", "image", "rm", "-f", image],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+    except Exception:
+        pass
+
+
 def run_one(row, args) -> dict:
     ds = row_to_ds(row)
     record = {
@@ -53,14 +63,15 @@ def run_one(row, args) -> dict:
         "instance_id": ds["instance_id"],
         "image": ds["docker_image"],
     }
-    env = MindforgeRepoEnv(
-        EnvArgs(ds=ds),
-        backend=args.backend,
-        step_timeout=args.step_timeout,
-        reward_timeout=args.reward_timeout,
-        verbose=args.verbose,
-    )
+    env = None
     try:
+        env = MindforgeRepoEnv(
+            EnvArgs(ds=ds),
+            backend=args.backend,
+            step_timeout=args.step_timeout,
+            reward_timeout=args.reward_timeout,
+            verbose=args.verbose,
+        )
         agent_args = AgentArgs.from_yaml(Path(args.config))
         agent_args.llm_name = args.llm_name
         agent = Agent(name="EditingAgent", args=agent_args)
@@ -104,9 +115,12 @@ def run_one(row, args) -> dict:
                        "error": f"{repr(e)}\n{traceback.format_exc()}"})
     finally:
         try:
-            env.close()
+            if env is not None:
+                env.close()
         except Exception:
             pass
+        if getattr(args, "rm_image", False):
+            _remove_image(ds["docker_image"])
     return record
 
 
@@ -127,6 +141,8 @@ def main():
     p.add_argument("--use_fn_calling", action="store_true", default=True)
     p.add_argument("--no_fn_calling", dest="use_fn_calling", action="store_false")
     p.add_argument("--out_dir", default="traj/mindforge_smoke")
+    p.add_argument("--rm_image", action="store_true", default=False,
+                   help="delete each instance's docker image after grading (keeps disk flat on long runs)")
     p.add_argument("--save_trajectories", action="store_true", default=True)
     p.add_argument("--verbose", action="store_true", default=False)
     args = p.parse_args()
